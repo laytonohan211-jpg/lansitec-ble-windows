@@ -21,8 +21,8 @@ class BleScanCoordinator {
   Future<void> holdForConnection() async {
     _connectionHolds++;
     try {
-      if (FlutterBluePlus.isScanningNow) await FlutterBluePlus.stopScan();
-    } catch (_) { _connectionHolds--; rethrow; }
+      if (FlutterBluePlus.isScanningNow) await FlutterBluePlus.stopScan().timeout(const Duration(seconds: 5));
+    } catch (_) { rethrow; }
   }
   void releaseConnectionHold() {
     if (_connectionHolds > 0) _connectionHolds--;
@@ -71,7 +71,7 @@ class BleScanCoordinator {
     }
 
     if (_owners.isEmpty && FlutterBluePlus.isScanningNow) {
-      await FlutterBluePlus.stopScan();
+      await FlutterBluePlus.stopScan().timeout(const Duration(seconds: 5));
     }
   }
 

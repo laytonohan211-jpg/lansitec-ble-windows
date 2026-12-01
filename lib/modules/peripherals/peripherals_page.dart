@@ -1,3 +1,4 @@
+import 'generic_ble_page.dart';
 import 'package:flutter/services.dart';
 import '../guided/log_debug_page.dart' show supportInstructions, redactDiagnostic;
 import '../../utils/device_search.dart';
@@ -154,19 +155,10 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                IconButton(tooltip: 'Advertising data', icon: const Icon(Icons.info_outline), onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(title: const Text('Advertising snapshot'), content: SingleChildScrollView(child: SelectableText(advertisingReport(result))), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))]))),
+                                IconButton(tooltip: 'Explore BLE', icon: const Icon(Icons.manage_search), onPressed: () => onConnectPressed(result.device, explore: true, advertising: advertisingReport(result))),
                                 OutlinedButton(
-                                  onPressed: () async {
-                                    try {
-                                      await BleScanCoordinator.instance.stop(
-                                        BleScanCoordinator.devicesOwner,
-                                      );
-                                    } catch (e) {
-                                      debugPrint(
-                                        "Stop devices scan before connect failed: $e",
-                                      );
-                                    }
-                                    onConnectPressed(result.device);
-                                  },
+                                  onPressed: () => onConnectPressed(result.device),
                                   style: OutlinedButton.styleFrom(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -221,14 +213,26 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
   }
 
   bool _openingDevice = false;
-  void onConnectPressed(BluetoothDevice device) async {
+  void onConnectPressed(BluetoothDevice device, {bool explore = false, String advertising = ''}) async {
     if (_openingDevice) return;
     _openingDevice = true;
     bool scanHeld = false;
     bool canceledByUser = false;
+    bool opened = false;
+    final cancellation = Completer<void>();
+    BuildContext? dialogContext;
+    Future<T> guarded<T>(Future<T> operation) => Future.any<T>([
+      operation,
+      cancellation.future.then<T>((_) => throw _UserCanceledConnection()),
+    ]).timeout(const Duration(seconds: 35));
+    void closeDialog() {
+      final ctx = dialogContext;
+      dialogContext = null;
+      if (ctx != null && ctx.mounted) Navigator.of(ctx).pop();
+    }
 
     void throwIfCanceled() {
-      if (canceledByUser) {
+      if (canceledByUser || !mounted) {
         throw _UserCanceledConnection();
       }
     }
@@ -238,7 +242,8 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       context: context,
       barrierDismissible: false,
       useRootNavigator: true,
-      builder: (_) {
+      builder: (ctx) {
+        dialogContext = ctx;
         return AlertDialog(
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -272,9 +277,9 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
                 child: TextButton(
                   onPressed: () {
                     canceledByUser = true;
-                    unawaited(device.disconnect().catchError((_) {}));
-                    if (!mounted) return;
-                    Navigator.of(context, rootNavigator: true).maybePop(false);
+                    if (!cancellation.isCompleted) cancellation.complete();
+                    unawaited(device.disconnect(queue: false).timeout(const Duration(seconds: 3)).catchError((_) {}));
+                    closeDialog();
                   },
                   child: const Text('Cancel', style: TextStyle(fontSize: 14)),
                 ),
@@ -286,11 +291,11 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
     );
 
     try {
-      await BleScanCoordinator.instance.holdForConnection();
       scanHeld = true;
+      await guarded(BleScanCoordinator.instance.holdForConnection());
       // 先断开可能残留连接
       try {
-        await device.disconnect();
+        await guarded(device.disconnect(queue: false).timeout(const Duration(seconds: 3)));
         await Future.delayed(const Duration(milliseconds: 300)); // 等待链路释放
       } catch (_) {}
       throwIfCanceled();
@@ -298,10 +303,10 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       // 2️⃣ 移除残留配对（仅 Android）
       try {
         if (Platform.isAndroid) {
-        BluetoothBondState state = await device.bondState.first;
+        BluetoothBondState state = await guarded(device.bondState.first);
         if (state == BluetoothBondState.bonded) {
           print("移除旧配对中...");
-          await device.removeBond();
+          await guarded(device.removeBond());
           await Future.delayed(const Duration(milliseconds: 500)); // 等待解除
         }
         }
@@ -309,18 +314,18 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       throwIfCanceled();
 
       // 连接设备
-      await device.connectAndUpdateStream();
+      await guarded(device.connectAndUpdateStream());
       // 等待connected
-      await device.connectionState.firstWhere(
+      await guarded(device.connectionState.firstWhere(
         (s) => s == BluetoothConnectionState.connected,
-      );
+      ));
       throwIfCanceled();
       // Pairing is an Android-specific wait; Windows connects directly.
       if (Platform.isAndroid) {
       try {
-        await device.bondState
+        await guarded(device.bondState
             .firstWhere((s) => s == BluetoothBondState.bonded)
-            .timeout(const Duration(seconds: 20));
+            .timeout(const Duration(seconds: 20)));
       } catch (_) {}
       throwIfCanceled();
 
@@ -329,11 +334,17 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       await Future.delayed(const Duration(milliseconds: 500));
       throwIfCanceled();
       // discover
-      final services = await device.discoverServices();
+      final services = await guarded(device.discoverServices());
       throwIfCanceled();
 
       if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).maybePop(true);
+      closeDialog();
+      opened = true;
+      if (explore) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GenericBlePage(device: device, services: services, advertising: advertising)));
+        await device.disconnect(queue: false).timeout(const Duration(seconds: 3));
+        return;
+      }
       await context.push(
         '/home/peripheral_characteristics',
         extra: {
@@ -347,10 +358,15 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
         return;
       }
       if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).maybePop(false);
+      closeDialog();
       debugPrint("Connect Error ${device.advName}: $e");
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 15), content: Text('Connection failed. $supportInstructions'), action: SnackBarAction(label: 'Copy diagnostics', onPressed: () => Clipboard.setData(ClipboardData(text: redactDiagnostic('Connection failed at ${DateTime.now().toIso8601String()}\nDevice: ${device.platformName} (${device.remoteId.str})\n$e'))))));
     } finally {
+      closeDialog();
+      if (!opened || canceledByUser || !device.isConnected) {
+        unawaited(device.disconnect(queue: false).timeout(const Duration(seconds: 3)).catchError((_) {}));
+      }
+      _openingDevice = false;
       if (scanHeld) {
         BleScanCoordinator.instance.releaseConnectionHold();
         await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -358,7 +374,6 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
           try { await BleScanCoordinator.instance.start(BleScanCoordinator.devicesOwner); } catch (_) {}
         }
       }
-      _openingDevice = false;
     }
   }
 

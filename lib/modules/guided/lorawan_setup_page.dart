@@ -174,7 +174,7 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
         IconButton(tooltip: 'Read current fields', onPressed: busy || !linked ? null : read, icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'Copy diagnostics', onPressed: () async {
           await Clipboard.setData(ClipboardData(text: redactDiagnostic([
-            'Ls BLE Guided 1.6.4 — LoRaWAN', widget.device.platformName,
+            'Ls BLE Guided 1.6.5-beta.1 — LoRaWAN', widget.device.platformName,
             'Selected model: ${model?.name ?? 'none'}', status,
             for (final e in characteristics.entries)
               '${e.key} ${loRaFields[e.key]} read=${e.value.properties.read} write=${e.value.properties.write} withoutResponse=${e.value.properties.writeWithoutResponse}: ${values[e.key] ?? 'not read'}',
