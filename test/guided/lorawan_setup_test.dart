@@ -55,7 +55,8 @@ void main() {
       device: device, services: [FakeService(fields)],
     )));
     await tester.pumpAndSettle();
-    expect(fields.map((c) => c.reads), [1,1,1,0,0,0]);
+    // FF86 gets one optional battery read; reboot and unreadable fields stay untouched.
+    expect(fields.map((c) => c.reads), [1,1,1,0,1,0]);
     expect(fields.every((c) => c.sent.isEmpty), isTrue);
     expect(find.textContaining('Read 2 fields'), findsOneWidget);
     expect(find.textContaining('Read failed'), findsOneWidget);
