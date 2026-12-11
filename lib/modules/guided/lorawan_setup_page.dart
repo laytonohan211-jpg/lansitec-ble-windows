@@ -211,8 +211,8 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
     } catch (e) {
       if (active()) { registrationStatus = 'Configuration request failed. Copy diagnostics for support.'; registrationTrace.add('$e'); }
     } finally {
-      for (final sub in subscriptions) { await sub.cancel(); }
-      await events.close();
+      for (final sub in subscriptions) { unawaited(sub.cancel().catchError((Object _) {})); }
+      unawaited(events.close());
       for (final c in owned) {
         if (linked) { try { await c.setNotifyValue(false, timeout: 3); } catch (_) {} }
       }
@@ -304,3 +304,4 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
     ));
   }
 }
+

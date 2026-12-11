@@ -5,6 +5,7 @@ import 'lorawan_protocol.dart';
 // 990-01204 rev 1.0, section 4: 9-byte gateway registration.
 // A BLE ACK, command echo, APP protocol or other profile is not registration.
 Map<String, String> gatewayRegistration(List<int> input) {
+  if (input.length > 8192) return {};
   var bytes = input;
   for (var depth = 0; depth < 2; depth++) {
     if (bytes.length == 9 && bytes.first >> 4 == 1) break;
@@ -77,6 +78,11 @@ Future<RegistrationResult> requestRegistration({
       }
     }
   } catch (e) { trace.add('Registration request stopped: $e'); }
-  finally { armed = false; await sub.cancel(); }
+  finally {
+    armed = false;
+    // A transport's subscription teardown must not hold the result/UI open.
+    unawaited(sub.cancel().catchError((Object _) {}));
+  }
   return RegistrationResult(settings, trace);
 }
+
