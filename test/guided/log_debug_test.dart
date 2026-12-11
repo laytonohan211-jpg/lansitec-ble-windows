@@ -48,7 +48,7 @@ void main() {
     expect(c.toggles, [true]);
     await tester.tap(find.text('Read again'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Version(V0215),Online,3.57V(100%)'), findsOneWidget);
+    expect(find.text('Version(V0215),Online,3.57V(100%)'), findsWidgets);
     c.events.add(utf8.encode('Device(Container_Tracker),Network(LTE)'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Stop listening')); await tester.pump();

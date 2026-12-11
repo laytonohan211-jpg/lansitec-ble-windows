@@ -1,7 +1,8 @@
 [Setup]
 AppId={{C7181B89-FBC1-418F-A05F-53D5BB6BE457}
 AppName=Ls BLE Guided
-AppVersion=1.6.5
+AppVersion=1.6.5-beta.2
+VersionInfoVersion=1.6.5.32
 DefaultDirName={localappdata}\Programs\Ls BLE Guided
 DefaultGroupName=Ls BLE Guided
 PrivilegesRequired=lowest

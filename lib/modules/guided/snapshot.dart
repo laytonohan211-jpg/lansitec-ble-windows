@@ -46,7 +46,8 @@ Future<SnapshotResult> readSnapshotOnce(
 class TrackingSnapshot {
   final Map<int, String> values;
   final Set<int> fresh;
-  const TrackingSnapshot(this.values, this.fresh);
+  final String? stopReason;
+  const TrackingSnapshot(this.values, this.fresh, {this.stopReason});
 }
 
 // Single-parameter BLE query confirmed by customer capture: B0010000 -> 60010B40.
@@ -57,7 +58,8 @@ Future<TrackingSnapshot> queryTrackingOnce({
   required int Function() nextId,
   Iterable<int>? requestedIds,
   Duration settle = const Duration(milliseconds: 800),
-  Duration budget = const Duration(seconds: 25),
+  Duration budget = const Duration(seconds: 45),
+  Duration commandGap = const Duration(milliseconds: 200),
   void Function(int, int)? progress,
   required Future<void> Function(String) write,
   required Future<List<int>> Function()? read,
@@ -76,6 +78,9 @@ Future<TrackingSnapshot> queryTrackingOnce({
   final ids =
       (requestedIds ?? allowed).where(allowed.contains).toSet().toList();
   var previous = baseline;
+  String? stopReason;
+  String phase = 'notification setup';
+  int? parameter;
   var misses = 0;
   final clock = Stopwatch()..start();
   var armed = false, enabled = false;
@@ -108,7 +113,12 @@ Future<TrackingSnapshot> queryTrackingOnce({
       } catch (_) {}
     }
     for (var i = 0; i < ids.length; i++) {
-      if (!active() || clock.elapsed >= budget) break;
+      if (i > 0 && commandGap > Duration.zero) await Future<void>.delayed(commandGap);
+      if (!active() || clock.elapsed >= budget) {
+        stopReason = !active() ? 'Connection changed' : 'Read time limit reached';
+        break;
+      }
+      parameter = ids[i];
       requested = {ids[i]};
       progress?.call(i + 1, ids.length);
       done = Completer<void>();
@@ -117,17 +127,22 @@ Future<TrackingSnapshot> queryTrackingOnce({
               .toUpperCase();
       describe(command, model);
       armed = true;
+      phase = 'write';
       trace?.call('QUERY WRITE $command');
       await write(command).timeout(wait);
       if (read != null && !done.isCompleted && active()) {
         await Future<void>.delayed(settle);
         if (!active()) break;
         // onValueReceived also emits read results; do not count them as fresh notifications.
-        armed = false;
-        final bytes = await read().timeout(wait);
-        armed = true;
-        consume(bytes, false);
-        previous = List.of(bytes);
+        // A reply can arrive during settle. Do not read again after completion.
+        if (!done.isCompleted) {
+          phase = 'read';
+          armed = false;
+          final bytes = await read().timeout(wait);
+          armed = true;
+          consume(bytes, false);
+          previous = List.of(bytes);
+        }
       }
       if (canNotify && !done.isCompleted && active()) {
         try {
@@ -138,11 +153,13 @@ Future<TrackingSnapshot> queryTrackingOnce({
       if (requested.every(values.containsKey)) {
         misses = 0;
       } else if (++misses >= 2) {
-        break; // stop unsupported/no-response sessions; no retries
+        stopReason = 'Two queries returned no matching parameter response';
+        break; // Do not continue an unresponsive session or replay writes.
       }
     }
-  } catch (_) {
-    trace?.call('QUERY stopped: no complete parameter response');
+  } catch (e) {
+    stopReason = '$phase failed for ${parameter == null ? "notification setup" : "B0${parameter.toRadixString(16).padLeft(2, '0').toUpperCase()}"}: $e';
+    trace?.call('QUERY stopped: $stopReason');
   } finally {
     armed = false;
     unawaited(sub.cancel());
@@ -152,5 +169,5 @@ Future<TrackingSnapshot> queryTrackingOnce({
       } catch (_) {}
     }
   }
-  return TrackingSnapshot(values, fresh);
+  return TrackingSnapshot(values, fresh, stopReason: stopReason);
 }

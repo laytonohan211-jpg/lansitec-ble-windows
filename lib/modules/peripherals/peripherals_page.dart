@@ -158,7 +158,7 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
                                 IconButton(tooltip: 'Advertising data', icon: const Icon(Icons.info_outline), onPressed: () => showDialog(context: context, builder: (ctx) => AlertDialog(title: const Text('Advertising snapshot'), content: SingleChildScrollView(child: SelectableText(advertisingReport(result))), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))]))),
                                 IconButton(tooltip: 'Explore BLE', icon: const Icon(Icons.manage_search), onPressed: () => onConnectPressed(result.device, explore: true, advertising: advertisingReport(result))),
                                 OutlinedButton(
-                                  onPressed: () => onConnectPressed(result.device),
+                                  onPressed: () => onConnectPressed(result.device, scanResult: result),
                                   style: OutlinedButton.styleFrom(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -213,7 +213,7 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
   }
 
   bool _openingDevice = false;
-  void onConnectPressed(BluetoothDevice device, {bool explore = false, String advertising = ''}) async {
+  void onConnectPressed(BluetoothDevice device, {bool explore = false, String advertising = '', ScanResult? scanResult}) async {
     if (_openingDevice) return;
     _openingDevice = true;
     bool scanHeld = false;
@@ -256,7 +256,6 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
               Text(device.platformName, style: const TextStyle(fontSize: 14)),
               const SizedBox(height: 12),
               const Text(
-                'When prompted to pair, complete both steps:\n\n'
                 'Step 1: Pair & Connect → Confirm connection\n\n'
                 'Step 2: Pair & Connect again → Enter password: 116321\n\n'
                 'If you changed the device password, use your current password.',
@@ -351,6 +350,7 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
           'device': device,
           'services': services,
           'descCache': <String, String?>{},
+          'advertisement': scanResult,
         },
       );
     } catch (e) {

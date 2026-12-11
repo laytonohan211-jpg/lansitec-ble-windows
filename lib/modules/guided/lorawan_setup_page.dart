@@ -1,3 +1,4 @@
+import 'package:flutter_blue/utils/app_version.dart';
 import 'battery_info.dart';
 import 'log_debug_page.dart';
 import 'livestock_setup_page.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'device_profile.dart' show shortUuid;
 import 'disconnect_guard.dart';
 import 'lorawan_protocol.dart';
+import 'lora_registration.dart';
 
 class LoRaSetupPage extends StatefulWidget {
   final BluetoothDevice device;
@@ -28,6 +30,8 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
   bool busy = false, linked = false, confirming = false;
   String status = 'Reading available settings…';
   String sendStatus = '';
+  String registrationStatus = '';
+  final registrationTrace = <String>[];
 
   void showSendStatus(String message) {
     if (!mounted) return;
@@ -39,6 +43,7 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
   int generation = 0;
   Map<String, BluetoothCharacteristic> get characteristics => {
     for (final s in widget.services)
+      if (shortUuid(s.uuid.str) == 'fff0')
       for (final c in s.characteristics)
         if (loRaFields.containsKey(shortUuid(c.uuid.str))) shortUuid(c.uuid.str): c,
   };
@@ -90,7 +95,7 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
     final epoch = generation;
     setState(() { busy = true; values.clear(); status = 'Reading available settings…'; });
     battery=null;
-    final level=await readBattery(widget.services, active:()=>mounted && linked && epoch==generation);
+    final level=await readBattery(widget.services, log: characteristics['ff86'], active:()=>mounted && linked && epoch==generation);
     if(!mounted || !linked || epoch!=generation){if(mounted)setState(()=>busy=false);return;}
     setState(()=>battery=level);
     var count = 0;
@@ -162,6 +167,59 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
     }
   }
 
+  Future<void> readRegistration() async {
+    if (busy || !linked || !canRequestRegistration(model)) return;
+    final selected = model!, epoch = generation;
+    final config = characteristics['ff84'];
+    if (config == null || !(config.properties.write || config.properties.writeWithoutResponse)) return;
+    setState(() { busy = true; registrationStatus = 'Requesting current configuration…'; registrationTrace.clear(); });
+    bool active() => mounted && linked && epoch == generation;
+    final events = StreamController<(String, List<int>)>.broadcast(sync: true);
+    final subscriptions = <StreamSubscription<List<int>>>[];
+    final owned = <BluetoothCharacteristic>[];
+    final readers = <String, Future<List<int>> Function()>{};
+    final baseline = <String, List<int>>{};
+    try {
+      for (final id in ['ff84', 'ff86']) {
+        final c = characteristics[id];
+        if (c == null || !active()) continue;
+        if (c.properties.read) {
+          baseline[id] = await c.read(timeout: 3);
+          readers[id] = () => c.read(timeout: 3);
+        }
+        if (c.properties.notify || c.properties.indicate) {
+          subscriptions.add(c.onValueReceived.listen((bytes) { if (!events.isClosed) events.add((id, bytes)); }));
+          if (!c.isNotifying) {
+            await c.setNotifyValue(true, timeout: 3);
+            owned.add(c);
+          }
+        }
+      }
+      final result = await requestRegistration(model: selected,
+        write: () => config.write(loRaWire('A20000'), withoutResponse: !config.properties.write, timeout: 5),
+        reads: readers, notifications: events.stream, baseline: baseline, active: active);
+      if (!active()) return;
+      registrationTrace.addAll(result.trace);
+      // Preserve anything the user has already entered.
+      for (final e in result.settings.entries) {
+        final editor = editors[e.key];
+        if (editor != null && editor.text.trim().isEmpty) editor.text = e.value;
+      }
+      registrationStatus = result.settings.isEmpty
+        ? 'No current configuration received over Bluetooth. Check Log & Debug or the network-server uplink.'
+        : 'Current configuration received: ${result.settings.entries.map((e) => '${e.key}: ${e.value} s').join(', ')}. Existing edits kept.';
+    } catch (e) {
+      if (active()) { registrationStatus = 'Configuration request failed. Copy diagnostics for support.'; registrationTrace.add('$e'); }
+    } finally {
+      for (final sub in subscriptions) { await sub.cancel(); }
+      await events.close();
+      for (final c in owned) {
+        if (linked) { try { await c.setNotifyValue(false, timeout: 3); } catch (_) {} }
+      }
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if(model==LoRaModel.livestock) return LivestockSetupPage(device:widget.device,services:widget.services);
@@ -170,12 +228,13 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
         (config.properties.write || config.properties.writeWithoutResponse);
     return DisconnectGuard(expectedDisconnect: expectedDisconnect, connected: linked, busy: busy, child: Scaffold(
       appBar: AppBar(title: const Text('LoRaWAN setup'), actions: [
-        logDebugButton(context, widget.device, characteristics['ff86'], busy: busy),
+        logDebugButton(context, widget.device, characteristics['ff86'], busy: busy, onBattery: (value) { if (mounted && linked) setState(() => battery = value); }),
         IconButton(tooltip: 'Read current fields', onPressed: busy || !linked ? null : read, icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'Copy diagnostics', onPressed: () async {
           await Clipboard.setData(ClipboardData(text: redactDiagnostic([
-            'Ls BLE Guided 1.6.5-beta.1 — LoRaWAN', widget.device.platformName,
+            'Ls BLE Guided $appVersion — LoRaWAN', widget.device.platformName,
             'Selected model: ${model?.name ?? 'none'}', status,
+            registrationStatus, ...registrationTrace,
             for (final e in characteristics.entries)
               '${e.key} ${loRaFields[e.key]} read=${e.value.properties.read} write=${e.value.properties.write} withoutResponse=${e.value.properties.writeWithoutResponse}: ${values[e.key] ?? 'not read'}',
           ].join('\n'))));
@@ -216,6 +275,10 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
             child: Text(loRaModelLabel(m), overflow: TextOverflow.ellipsis))],
           onChanged: busy ? null : choose,
         ),
+        if (canRequestRegistration(model)) ...[
+          OutlinedButton(onPressed: canWrite ? readRegistration : null, child: const Text('Read current configuration')),
+          if (registrationStatus.isNotEmpty) SelectableText(registrationStatus),
+        ],
         if (model != null) ...[
           const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text(
             'Enter every configuration field before sending. Blank fields are not taken from the device. Review all values before applying.')),

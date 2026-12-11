@@ -1,8 +1,10 @@
+import 'package:flutter_blue/utils/app_version.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'battery_info.dart';
 
 const supportInstructions = 'Use Copy diagnostics, then paste the report into an email to alessandro.paperi@lansitec.com. Describe what happened and the device model.';
 
@@ -35,7 +37,8 @@ class DeviceLogEntry {
 class LogDebugPage extends StatefulWidget {
   final BluetoothDevice device;
   final BluetoothCharacteristic characteristic;
-  const LogDebugPage({super.key, required this.device, required this.characteristic});
+  final ValueChanged<String>? onBattery;
+  const LogDebugPage({super.key, required this.device, required this.characteristic, this.onBattery});
   @override
   State<LogDebugPage> createState() => _LogDebugPageState();
 }
@@ -51,15 +54,22 @@ class _LogDebugPageState extends State<LogDebugPage> {
   bool get connected => widget.device.isConnected;
   BluetoothCharacteristic get c => widget.characteristic;
 
+  void receive(List<int> bytes) {
+    if (closing || bytes.isEmpty || bytes.every((b) => b == 0)) return;
+    final entry = DeviceLogEntry(bytes);
+    entries.add(entry);
+    if (entries.length > 500) entries.removeRange(0, entries.length - 500);
+    final percent = batteryFromLog(entry.text);
+    if (percent != null) widget.onBattery?.call(logBatteryLabel(percent, received: entry.time));
+    dirty = true;
+  }
+
   @override
   void initState() {
     super.initState();
     // onValueReceived includes both notifications and explicit read responses.
     values = c.onValueReceived.listen((bytes) {
-      if (bytes.isEmpty || closing) return;
-      entries.add(DeviceLogEntry(bytes));
-      if (entries.length > 500) entries.removeRange(0, entries.length - 500);
-      dirty = true;
+      receive(bytes);
     }, onError: (Object e) {
       if (mounted) setState(() => error = 'Log reception failed: $e');
     });
@@ -72,8 +82,9 @@ class _LogDebugPageState extends State<LogDebugPage> {
     repaint = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (mounted && dirty) setState(() => dirty = false);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && connected && (c.properties.notify || c.properties.indicate)) toggle();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted && connected && (c.properties.notify || c.properties.indicate)) await toggle();
+      if (mounted && !closing && connected && c.properties.read) await read();
     });
   }
 
@@ -95,10 +106,7 @@ class _LogDebugPageState extends State<LogDebugPage> {
     } else {
       // Restore the listener before enabling notifications to retain first output.
       values ??= c.onValueReceived.listen((bytes) {
-        if (closing || bytes.isEmpty) return;
-        entries.add(DeviceLogEntry(bytes));
-        if (entries.length > 500) entries.removeRange(0, entries.length - 500);
-        dirty = true;
+        receive(bytes);
       }, onError: (Object e) {
         if (mounted && !closing) setState(() => error = 'Log reception failed: $e');
       });
@@ -119,16 +127,17 @@ class _LogDebugPageState extends State<LogDebugPage> {
     final subscribed = values != null;
     final bytes = await c.read(timeout: 5);
     if (!subscribed && !closing) {
-      entries.add(DeviceLogEntry(bytes));
-      if (entries.length > 500) entries.removeAt(0);
+      receive(bytes);
     }
   });
 
   Future<void> copy() async {
     await Clipboard.setData(ClipboardData(text: redactDiagnostic([
-      'Ls BLE Guided — Log & Debug',
+      'Ls BLE Guided $appVersion — Log & Debug',
       'Device: ${widget.device.platformName} (${widget.device.remoteId.str})',
       'Characteristic: ${c.uuid.str}',
+      'Messages captured: ${entries.length}',
+      if (entries.isEmpty) 'No device messages captured in this log session.',
       if (error.isNotEmpty) error,
       ...entries.map((e) => e.line),
     ].join('\n'))));
@@ -179,7 +188,7 @@ class _LogDebugPageState extends State<LogDebugPage> {
   );
 }
 
-Widget logDebugButton(BuildContext context, BluetoothDevice? device, BluetoothCharacteristic? characteristic, {required bool busy}) =>
+Widget logDebugButton(BuildContext context, BluetoothDevice? device, BluetoothCharacteristic? characteristic, {required bool busy, ValueChanged<String>? onBattery}) =>
   IconButton(tooltip: 'Log & Debug', icon: const Icon(Icons.receipt_long),
     onPressed: busy || device == null || characteristic == null ? null : () => Navigator.push(context,
-      MaterialPageRoute(builder: (_) => LogDebugPage(device: device, characteristic: characteristic))));
+      MaterialPageRoute(builder: (_) => LogDebugPage(device: device, characteristic: characteristic, onBattery: onBattery))));

@@ -54,6 +54,7 @@ class AppRouter {
                           device: device,
                           services: services,
                           descCache: descCache,
+                          advertisement: extra['advertisement'] is ScanResult ? extra['advertisement'] as ScanResult : null,
                         );
                       },
                     ),

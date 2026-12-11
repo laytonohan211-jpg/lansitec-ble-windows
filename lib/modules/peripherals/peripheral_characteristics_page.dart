@@ -1,3 +1,4 @@
+import 'package:flutter_blue/utils/app_version.dart';
 import '../guided/profile_selection.dart';
 import '../guided/livestock_setup_page.dart';
 import '../guided/lorawan_protocol.dart';
@@ -23,6 +24,7 @@ import '/utils/extra.dart';
 
 class PeripheralCharacteristicsPage extends StatefulWidget {
   final BluetoothDevice device;
+  final ScanResult? advertisement;
   final List<BluetoothService>? services; // 新增，可选
   final Map<String, String?>? descCache; // 新增，可选
 
@@ -31,6 +33,7 @@ class PeripheralCharacteristicsPage extends StatefulWidget {
     required this.device,
     this.services,
     this.descCache,
+    this.advertisement,
   });
 
   @override
@@ -215,7 +218,7 @@ class _PeripheralCharacteristicsPageState
                 tooltip: 'Copy device diagnostics',
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: [
-                    'Ls BLE Guided 1.6.4 — device profile',
+                    'Ls BLE Guided $appVersion — device profile',
                     'Name: ${widget.device.platformName}',
                     'Beacon profile: $_beaconGatt',
                     for (final s in _services)
@@ -267,7 +270,7 @@ class _PeripheralCharacteristicsPageState
                   ),
                 if (_isBeacon) ...[
                   if (_beaconGatt)
-                    BeaconSnapshot(key: ValueKey(_serviceGeneration), device: widget.device, services: _services),
+                    BeaconSnapshot(key: ValueKey(_serviceGeneration), device: widget.device, services: _services, advertisement: widget.advertisement),
                   if (!_beaconGatt && !_discovering)
                     const Padding(padding: EdgeInsets.all(16), child: Text(
                       'Automatic settings require a supported beacon GATT profile. Refresh the device profile while the beacon is in configuration mode. If unavailable, copy device diagnostics using the top button.')),
