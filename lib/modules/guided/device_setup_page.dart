@@ -1,3 +1,4 @@
+import 'package:flutter_blue/utils/app_version.dart';
 import 'package:flutter_blue/utils/safe_export.dart';
 import 'mqtt_address.dart';
 import 'battery_info.dart';
@@ -224,7 +225,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
 
   void record(String line) {
     trace.add('${DateTime.now().toIso8601String()} $line');
-    if (trace.length > 40) trace.removeAt(0);
+    if (trace.length > 120) trace.removeAt(0);
   }
 
   void message(String text, {Color color = Colors.blue}) {
@@ -299,7 +300,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
     if (!connected) throw StateError('Reconnect to read settings.');
     final epoch = connectionEpoch;
     setState(()=>battery=null);
-    final level=await readBattery(services, active:()=>mounted && connected && epoch==connectionEpoch);
+    final level=await readBattery(services, log: fields['log'], active:()=>mounted && connected && epoch==connectionEpoch);
     if(!mounted || !connected || epoch!=connectionEpoch)return;
     setState(()=>battery=level);
     final readers = <String, Future<List<int>> Function()>{};
@@ -370,7 +371,8 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
       trackingReadStatus =
           tracking.values.isEmpty
               ? 'No tracking values returned. Refresh to try again.'
-              : 'Read ${tracking.values.length} tracking parameters${tracking.fresh.length < tracking.values.length ? ' · some responses may be cached' : ''}';
+              : 'Read ${tracking.values.length}/${parameters(model!).length} tracking parameters${tracking.values.length < parameters(model!).length ? ' · partial result' : ''}${tracking.fresh.length < tracking.values.length ? ' · some responses may be cached' : ''}';
+      if (tracking.stopReason != null) trackingReadStatus += ' · ${tracking.stopReason}';
     });
     record(
       'SNAPSHOT ${networkCurrent.length} network fields; ${tracking.values.length} tracking parameters',
@@ -622,7 +624,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
       appBar: AppBar(
         title: Text(page == 'Overview' ? 'Device setup' : page),
         actions: [
-          logDebugButton(context, widget.device, fields['log'], busy: busy),
+          logDebugButton(context, widget.device, fields['log'], busy: busy, onBattery: (value) { if (mounted && connected) setState(() => battery = value); }),
           IconButton(
             tooltip: 'User guide',
             icon: const Icon(Icons.help_outline),
@@ -1460,7 +1462,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
         'value': current[p.id] == null ? null : valueLabel(p, current[p.id]!),
         'read': current.containsKey(p.id),
       }],
-      'snapshotStatus': snapshotStatus,
+      'snapshotStatus': '$snapshotStatus. $trackingReadStatus',
     };
     final json = const JsonEncoder.withIndent('  ').convert(data);
     if (!mounted) return;
@@ -1483,7 +1485,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
     await Clipboard.setData(
       ClipboardData(
         text:
-            'Ls BLE Guided 1.6.5-beta.1\nModel: $model\nRadio: ${family?.name}\nGATT: ${services.where((s) => shortUuid(s.uuid.str) == 'fff0').expand((s) => s.characteristics.map((c) => shortUuid(c.uuid.str))).join(',')}\n${redactDiagnostic(trace.join('\n'))}',
+            'Ls BLE Guided $appVersion\nModel: $model\nRadio: ${family?.name}\nGATT: ${services.where((s) => shortUuid(s.uuid.str) == 'fff0').expand((s) => s.characteristics.map((c) => shortUuid(c.uuid.str))).join(',')}\n${redactDiagnostic(trace.join('\n'))}',
       ),
     );
     message('Diagnostics copied.');

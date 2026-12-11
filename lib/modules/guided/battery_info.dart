@@ -2,6 +2,40 @@ import 'dart:convert';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'device_profile.dart' show shortUuid;
 
+// Customer Container V0215 capture: (Period,Idle,Offline,3.09V(12%)).
+// Accept an explicit percentage beside a voltage, never estimate from voltage.
+String? batteryFromLog(String text) {
+  if (text.length > 8192) return null;
+  final matches = RegExp(r'\b\d{1,2}(?:\.\d{1,3})?V\s*[\[(](\d{1,3})%[\])]').allMatches(text);
+  final levels = matches.map((m) => int.parse(m.group(1)!)).toSet();
+  if (levels.length != 1 || levels.single > 100) return null;
+  return '${levels.single}%';
+}
+
+String logBatteryLabel(String percent, {DateTime? received}) {
+  final t = received ?? DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '$percent · device log ${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+}
+
+// B003 manual v4 table 6: manufacturer 004C, UUID/major/minor,
+// calibrated RSSI, then battery. V24 capture uses subtype 02 16;
+// the manual also documents 02 15 with the extra byte.
+String? beaconAdvertisingPercent(Map<int, List<int>> manufacturer) {
+  final data = manufacturer[0x004c];
+  if (data == null || data.length != 24 || data[0] != 2 ||
+      ![0x15, 0x16].contains(data[1]) || data[23] > 100) return null;
+  return '${data[23]}%';
+}
+
+String? beaconAdvertisingBattery(ScanResult? scan, BluetoothDevice device) {
+  if (scan == null || scan.device.remoteId != device.remoteId) return null;
+  final value = beaconAdvertisingPercent(scan.advertisementData.manufacturerData);
+  if (value == null) return null;
+  final time = scan.timeStamp.toLocal().toIso8601String().split('T').last.split('.').first;
+  return '$value · advertisement $time';
+}
+
 String? batteryPercent(List<int> bytes, {bool standard = false}) {
   if (standard) return bytes.length == 1 && bytes.first <= 100 ? '${bytes.first}%' : null;
   try {
@@ -16,6 +50,7 @@ String? batteryPercent(List<int> bytes, {bool standard = false}) {
 /// Read only, serialized with the caller's initial snapshot. No writes or polling.
 Future<String?> readBattery(List<BluetoothService> services, {
   required bool Function() active, bool livestock = false,
+  BluetoothCharacteristic? log,
 }) async {
   final standard = <BluetoothCharacteristic>[];
   final custom = <BluetoothCharacteristic>[];
@@ -43,6 +78,16 @@ Future<String?> readBattery(List<BluetoothService> services, {
   if (standard.length == 1) {
     final value = await read(standard.single, true);
     if (value != null || !active()) return value;
+  }
+  // Callers supply only the log characteristic of the selected GATT family.
+  // One read per refresh, no subscription, polling, writes or log activation.
+  if (log != null && log.properties.read && active()) {
+    try {
+      final bytes = await log.read(timeout: 2);
+      if (!active()) return null;
+      final percent = batteryFromLog(utf8.decode(bytes, allowMalformed: true).replaceAll('\u0000', ''));
+      if (percent != null) return logBatteryLabel(percent);
+    } catch (_) { /* Optional device output may be empty or unavailable. */ }
   }
   // Other firmware can name its own battery characteristic through descriptor
   // 2901, as in LightBlue. Never infer a percentage from an arbitrary byte.

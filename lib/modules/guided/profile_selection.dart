@@ -23,7 +23,7 @@ LoRaModel? detectLoRaModel(String name) {
   final n = name.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
   final found = <LoRaModel>[];
   for (final m in LoRaModel.values) {
-    if (n.contains(m.name)) found.add(m);
+    if (n.contains(m.name) || (m == LoRaModel.gateway && n.contains('lorablegw'))) found.add(m);
   }
   return found.length == 1 ? found.single : null;
 }

@@ -1,3 +1,4 @@
+import 'package:flutter_blue/utils/app_version.dart';
 import 'battery_info.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
@@ -10,11 +11,13 @@ import 'feedback.dart' show wireHex;
 
 class BeaconSnapshot extends StatefulWidget {
   final BluetoothDevice device;
+  final ScanResult? advertisement;
   final List<BluetoothService> services;
   const BeaconSnapshot({
     super.key,
     required this.device,
     required this.services,
+    this.advertisement,
   });
   @override
   State<BeaconSnapshot> createState() => _BeaconSnapshotState();
@@ -77,7 +80,7 @@ class _BeaconSnapshotState extends State<BeaconSnapshot> {
     battery=null;
     final level=await readBattery(widget.services, active:()=>mounted && widget.device.isConnected && epoch==generation);
     if(!mounted || !widget.device.isConnected || epoch!=generation){if(mounted)setState(()=>busy=false);return;}
-    setState(()=>battery=level);
+    setState(()=>battery=level ?? beaconAdvertisingBattery(widget.advertisement, widget.device));
     final readers = <String, Future<List<int>> Function()>{},
         duplicates = <String>{};
     for (final s in widget.services.where(
@@ -286,8 +289,9 @@ class _BeaconSnapshotState extends State<BeaconSnapshot> {
         TextButton.icon(
           onPressed: () async {
             final report = [
-              'Ls BLE Guided 1.6.5-beta.1 — beacon',
+              'Ls BLE Guided $appVersion — beacon',
               'Name: ${widget.device.platformName}',
+              'Battery: ${battery ?? 'Not available'}',
               for (final s in widget.services)
                 'Service ${s.uuid.str}: ${s.characteristics.map((c) => '${c.uuid.str} read=${c.properties.read} write=${c.properties.write || c.properties.writeWithoutResponse}').join(', ')}',
               for (final e in values.entries) '${e.key}: ${wireHex(e.value)}',
