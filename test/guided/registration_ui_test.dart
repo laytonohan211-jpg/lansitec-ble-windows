@@ -22,9 +22,13 @@ void main() {
       services:[FakeService([c])],initialModel:LoRaModel.gateway)));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(1),'60');
+    FocusManager.instance.primaryFocus?.unfocus();
     await tester.ensureVisible(find.text('Read current configuration'));
     await tester.tap(find.text('Read current configuration'));
-    await tester.pump(); await tester.pump(const Duration(seconds:3)); await tester.pumpAndSettle();
+    await tester.pump();
+    for (var i=0;i<12;i++) { await tester.pump(const Duration(milliseconds:500)); }
+    final dynamic state=tester.state(find.byType(LoRaSetupPage));
+    expect(state.busy,false,reason:'${state.registrationStatus}; trace=${state.registrationTrace}; reads=${c.reads}; sent=${c.sent.map(utf8.decode).toList()}');
     expect(c.sent.map(utf8.decode),['A20000']);
     final fields=tester.widgetList<TextField>(find.byType(TextField)).toList();
     expect(fields[0].controller!.text,'3600');
@@ -33,3 +37,4 @@ void main() {
     await tester.pumpWidget(const SizedBox()); await device.changes.close();
   });
 }
+
