@@ -22,7 +22,7 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:label="Ls BLE Guided"
+        android:label="Lansitec config-debug app"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
         android:enableOnBackInvokedCallback="true">
@@ -72,4 +72,3 @@
         </intent>
     </queries>
 </manifest>
-

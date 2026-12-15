@@ -1,3 +1,4 @@
+import 'package:flutter_blue/modules/remote/privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue/modules/config/config_device_page.dart';
 import 'package:flutter_blue/modules/home/home_page.dart';
@@ -27,7 +28,7 @@ class AppRouter {
               routes: [
                 GoRoute(
                   path: '/home',
-                  builder: (context, state) => HomePage(),
+                  builder: (context, state) => const PrivacyWelcome(child: HomePage()),
                   routes: [
                     GoRoute(
                       path: 'peripheral_filter',

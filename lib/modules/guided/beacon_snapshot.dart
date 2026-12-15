@@ -289,7 +289,7 @@ class _BeaconSnapshotState extends State<BeaconSnapshot> {
         TextButton.icon(
           onPressed: () async {
             final report = [
-              'Ls BLE Guided $appVersion — beacon',
+              'Lansitec config-debug app $appVersion — beacon',
               'Name: ${widget.device.platformName}',
               'Battery: ${battery ?? 'Not available'}',
               for (final s in widget.services)

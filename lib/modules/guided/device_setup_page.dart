@@ -283,44 +283,66 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
       throw const FormatException('Value exceeds the Bluetooth packet size.');
     if (!c.properties.write && !c.properties.writeWithoutResponse)
       throw StateError('This setting is read-only.');
-    await c.write(bytes, withoutResponse: !c.properties.write);
+    await c.write(bytes, withoutResponse: !c.properties.write, timeout: 8);
   }
 
-  Future<void> readCurrentSettings({bool quiet = false}) async {
+  Future<void> readCurrentSettings({bool quiet = false, bool networkOnly = false}) async {
     if (!mounted || readingSettings) return;
     setState(() => readingSettings = true);
     try {
-      await _readCurrentSettings(quiet: quiet);
+      await _readCurrentSettings(quiet: quiet, networkOnly: networkOnly);
     } finally {
       if (mounted) setState(() => readingSettings = false);
     }
   }
 
-  Future<void> _readCurrentSettings({bool quiet = false}) async {
+  Future<void> _readCurrentSettings({bool quiet = false, bool networkOnly = false}) async {
     if (!connected) throw StateError('Reconnect to read settings.');
     final epoch = connectionEpoch;
+    if (!networkOnly) {
     setState(()=>battery=null);
     final level=await readBattery(services, log: fields['log'], active:()=>mounted && connected && epoch==connectionEpoch);
     if(!mounted || !connected || epoch!=connectionEpoch)return;
     setState(()=>battery=level);
+    }
     final readers = <String, Future<List<int>> Function()>{};
     final config = fields['configuration'];
-    if (config != null && config.properties.read)
-      readers['configuration'] = () => config.read(timeout: 2);
+    if (!networkOnly && config != null && config.properties.read)
+      readers['configuration'] = () => config.read(timeout: 4);
     for (final name in networkGroups.values.expand((n) => n)) {
       final c = fields[norm(name)];
       if (c != null && c.properties.read)
-        readers[name] = () => c.read(timeout: 2);
+        readers[name] = () => c.read(timeout: 4);
     }
     setState(() {
-      current.clear();
-      freshRead.clear();
+      if (!networkOnly) {
+        current.clear();
+        freshRead.clear();
+        trackingReadStatus = 'Waiting for network settings…';
+      }
       networkCurrent.clear();
       snapshotStatus = 'Reading settings…';
     });
     bool active() => mounted && connected && epoch == connectionEpoch;
     final result = await readSnapshotOnce(readers, active: active);
     if (!active()) return;
+    setState(() {
+      for (final e in result.values.entries) {
+        if (e.key != 'configuration')
+          networkCurrent[e.key] =
+              utf8
+                  .decode(e.value, allowMalformed: true)
+                  .replaceAll('\u0000', '')
+                  .trim();
+      }
+      snapshotStatus =
+          'Read ${networkCurrent.length} network fields${result.incomplete ? ' · partial result' : ''}';
+    });
+    if (networkOnly) {
+      record(snapshotStatus);
+      if (!quiet) message(snapshotStatus, color: result.incomplete ? Colors.deepOrange : Colors.blue);
+      return;
+    }
     var tracking = const TrackingSnapshot({}, {});
     if (!result.incomplete &&
         model != null &&
@@ -342,11 +364,11 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
             (command) => config.write(
               utf8.encode(command),
               withoutResponse: !config.properties.write,
-              timeout: 2,
+              timeout: 4,
             ),
-        read: config.properties.read ? () => config.read(timeout: 2) : null,
+        read: config.properties.read ? () => config.read(timeout: 4) : null,
         notifications: config.onValueReceived,
-        notify: (enable) => config.setNotifyValue(enable),
+        notify: (enable) => config.setNotifyValue(enable, timeout: 4),
         canNotify: config.properties.notify || config.properties.indicate,
         alreadyNotifying: config.isNotifying,
         active: active,
@@ -358,26 +380,16 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
     setState(() {
       current.addAll(tracking.values);
       freshRead.addAll(tracking.fresh);
-      for (final e in result.values.entries) {
-        if (e.key != 'configuration')
-          networkCurrent[e.key] =
-              utf8
-                  .decode(e.value, allowMalformed: true)
-                  .replaceAll('\u0000', '')
-                  .trim();
-      }
-      snapshotStatus =
-          'Read ${networkCurrent.length} network fields${result.incomplete ? ' · partial result' : ''}';
       trackingReadStatus =
           tracking.values.isEmpty
               ? 'No tracking values returned. Refresh to try again.'
               : 'Read ${tracking.values.length}/${parameters(model!).length} tracking parameters${tracking.values.length < parameters(model!).length ? ' · partial result' : ''}${tracking.fresh.length < tracking.values.length ? ' · some responses may be cached' : ''}';
-      if (tracking.stopReason != null) trackingReadStatus += ' · ${tracking.stopReason}';
+      if (tracking.stopReason != null) trackingReadStatus += ' Check the Bluetooth connection and refresh Tracking.';
     });
     record(
       'SNAPSHOT ${networkCurrent.length} network fields; ${tracking.values.length} tracking parameters',
     );
-    if (!quiet) message('$snapshotStatus. $trackingReadStatus');
+    if (!quiet) message('$snapshotStatus. $trackingReadStatus', color: result.incomplete || tracking.stopReason != null || (model != null && tracking.values.length < parameters(model!).length) ? Colors.deepOrange : Colors.blue);
   }
 
   Future<List<int>> readDeviceResponse() async {
@@ -436,7 +448,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
       command: command,
       model: model!,
       write: () => write(c, bytes),
-      read: c.properties.read ? () => c.read(timeout: 2) : null,
+      read: c.properties.read ? () => c.read(timeout: 4) : null,
       notifications: c.onValueReceived,
       connections: widget.device.connectionState.map(
         (s) => s == BluetoothConnectionState.connected,
@@ -452,8 +464,10 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
       setState(() {
         lastSent.addAll(commandValues(command, model!));
         freshRead.removeAll(commandValues(command, model!).keys);
-        if (result.outcome == ApplyOutcome.verified)
+        if (result.outcome == ApplyOutcome.verified) {
           current.addAll(result.values);
+          freshRead.addAll(result.values.keys);
+        }
         else
           for (final id in commandValues(command, model!).keys) {
             current.remove(id);
@@ -658,7 +672,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
                         ),
                   ),
                 );
-              if (s == 'read') run(() => readCurrentSettings());
+              if (s == 'read') run(() => readCurrentSettings(networkOnly: networkGroups.containsKey(page)));
               if (s == 'diagnostics') diagnostics();
               if (s == 'json') exportJson();
               if (s == 'disconnect') Navigator.of(context).maybePop();
@@ -786,14 +800,14 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
                 child: Row(
                   children: [
                     Icon(
-                      statusColor == Colors.deepOrange
-                          ? Icons.info_outline
-                          : Icons.check_circle_outline,
+                      statusColor == Colors.green.shade700
+                          ? Icons.check_circle_outline
+                          : Icons.info_outline,
                       size: 18,
                       color: statusColor,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(child: Text(status, maxLines: 4)),
+                    Expanded(child: Text(status)),
                     IconButton(
                       tooltip: 'Dismiss',
                       onPressed: () => setState(() => status = ''),
@@ -1173,7 +1187,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
           onPressed:
               busy || !connected
                   ? null
-                  : () => run(() => readCurrentSettings()),
+                  : () => run(() => readCurrentSettings(networkOnly: true)),
         ),
       ),
       for (final name in networkGroups[page]!)
@@ -1249,6 +1263,11 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
           ),
         ),
       heading('Investigate a missing report'),
+      const ExpansionTile(title: Text('LTE and MQTT troubleshooting'), children: [
+        ListTile(title: Text('Offline or shutdown'), subtitle: Text('Check power and run mode in Log & Debug. Check SIM activation, coverage, APN and authentication with the operator.')),
+        ListTile(title: Text('Connected but no telemetry'), subtitle: Text('Compare the saved broker address, port, TLS mode and publish topic with the broker settings. Check the broker for a new message and verify its payload format. Export configuration JSON only copies settings.')),
+        ListTile(title: Text('Heartbeat but no position'), subtitle: Text('Check positioning mode, reporting interval and search duration. Test outdoors with a clear sky and compare the fix timestamp with the message time.')),
+      ]),
       const Text('Check these separately: mobile-network registration; MQTT broker connection and authentication; TLS negotiation; GNSS position fix. A Bluetooth connection or a saved setting does not confirm any of these. Use the device network response, Log & Debug, and broker logs to identify the last successful step. No coordinates alone do not prove a GNSS hardware fault.'),
       const SizedBox(height: 8),
       const Text('Copy diagnostics and the relevant Log & Debug messages. Email alessandro.paperi@lansitec.com with model, firmware, time of the failure and broker-side error. Remove credentials before sharing.'),
@@ -1387,6 +1406,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
 
   Future<void> applyDrafts(String idHex) async {
     if (drafts.isNotEmpty) sequence = int.parse(idHex, radix: 16);
+    final epoch = connectionEpoch;
     final total = changeCount;
     var done = 0;
     var reported = 0;
@@ -1398,7 +1418,13 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
           'Setting unavailable: ${e.key}. Remaining changes were not sent.',
         );
       message('Applying ${++done}/$total…');
+      if (!connected || epoch != connectionEpoch) throw StateError('Connection changed. Remaining settings were not sent.');
+      networkCurrent.remove(e.key);
+      try {
       await write(c, e.value.isEmpty ? [0] : utf8.encode(e.value));
+      // Give the firmware time to commit network credentials before readback.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!connected || epoch != connectionEpoch) throw StateError('Connection changed. Saved value not verified.');
       if (!c.properties.read) {
         message(
           'Readback unavailable. Remaining changes were not sent.',
@@ -1407,8 +1433,9 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
         return;
       }
       final back = utf8
-          .decode(await c.read(timeout: 3), allowMalformed: true)
+          .decode(await c.read(timeout: 5), allowMalformed: true)
           .replaceAll('\u0000', '');
+      if (!mounted || !connected || epoch != connectionEpoch) return;
       if (back != e.value) {
         message(
           'Could not verify ${networkNames[e.key] ?? e.key}. Remaining changes were not sent.',
@@ -1421,10 +1448,16 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
           networkCurrent[e.key] = back;
           networkDrafts.remove(e.key);
         });
+      } catch (err) {
+        record('Network verification stopped for ${e.key}: $err');
+        message('Could not verify ${networkNames[e.key] ?? e.key}. Refresh before sending again. Remaining changes were not sent.', color: Colors.deepOrange);
+        return;
+      }
     }
     for (final e in Map<int, String>.from(drafts).entries) {
       final c = fields['configuration'];
       if (c == null) throw StateError('Configuration service is unavailable.');
+      if (!connected || epoch != connectionEpoch) throw StateError('Connection changed. Remaining settings were not sent.');
       message('Applying ${++done}/$total…');
       final command =
           'A0${e.key.toRadixString(16).padLeft(2, '0')}${e.value}${messageId('${nextSequence()}')}'
@@ -1447,7 +1480,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
           : confirmed > 0
           ? 'Sent $total changes. Confirmed by device; saved values not read back.'
           : '$total ${total == 1 ? 'change' : 'changes'} verified.',
-      color: reported > 0 ? Colors.blue : Colors.green.shade700,
+      color: reported > 0 || confirmed > 0 ? Colors.blue : Colors.green.shade700,
     );
   }
 
@@ -1485,7 +1518,7 @@ class _DeviceSetupPageState extends State<DeviceSetupPage> {
     await Clipboard.setData(
       ClipboardData(
         text:
-            'Ls BLE Guided $appVersion\nModel: $model\nRadio: ${family?.name}\nGATT: ${services.where((s) => shortUuid(s.uuid.str) == 'fff0').expand((s) => s.characteristics.map((c) => shortUuid(c.uuid.str))).join(',')}\n${redactDiagnostic(trace.join('\n'))}',
+            'Lansitec config-debug app $appVersion\nModel: $model\nRadio: ${family?.name}\nGATT: ${services.where((s) => shortUuid(s.uuid.str) == 'fff0').expand((s) => s.characteristics.map((c) => shortUuid(c.uuid.str))).join(',')}\n${redactDiagnostic(trace.join('\n'))}',
       ),
     );
     message('Diagnostics copied.');

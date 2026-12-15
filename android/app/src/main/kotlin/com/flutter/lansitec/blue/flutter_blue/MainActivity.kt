@@ -11,9 +11,41 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 class MainActivity: FlutterActivity() {
+ private var saveResult: MethodChannel.Result? = null
+ override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+  if (requestCode != 17033) {
+   super.onActivityResult(requestCode, resultCode, data)
+   return
+  }
+  val result = saveResult ?: return
+  saveResult = null
+  val uri = data?.data
+  if (resultCode != RESULT_OK || uri == null) { result.success(false); return }
+  if (uri.scheme != "content") { result.error("SAVE", "Invalid destination", null); return }
+  Thread {
+   try {
+    assets.open("flutter_assets/assets/privacy.txt").use { input ->
+     requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { output -> input.copyTo(output) }
+    }
+    runOnUiThread { result.success(true) }
+   } catch (_: Exception) { runOnUiThread { result.error("SAVE", "Cannot save policy", null) } }
+  }.start()
+ }
  private val pending = mutableMapOf<WebView, () -> Unit>()
  override fun configureFlutterEngine(engine: FlutterEngine) {
   super.configureFlutterEngine(engine)
+  MethodChannel(engine.dartExecutor.binaryMessenger, "lansitec/privacy").setMethodCallHandler { call, result ->
+   if (call.method != "save") { result.notImplemented(); return@setMethodCallHandler }
+   if (saveResult != null) { result.success(false); return@setMethodCallHandler }
+   saveResult = result
+   try {
+    startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+     addCategory(android.content.Intent.CATEGORY_OPENABLE)
+     type = "text/plain"
+     putExtra(android.content.Intent.EXTRA_TITLE, "Lansitec-Privacy-Policy.txt")
+    }, 17033)
+   } catch (_: Exception) { saveResult = null; result.error("SAVE", "No document picker", null) }
+  }
   MethodChannel(engine.dartExecutor.binaryMessenger, "lansitec/connection").setMethodCallHandler { call, result ->
    try {
     when(call.method) {

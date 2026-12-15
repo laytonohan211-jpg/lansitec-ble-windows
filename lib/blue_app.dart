@@ -42,7 +42,7 @@ class _BlueAppState extends State<FlutterBlueApp> with WidgetsBindingObserver {
         ],
         child: MaterialApp.router(
           debugShowCheckedModeBanner: false,
-          title: 'BluePilot',
+          title: 'Lansitec config-debug app',
           theme: ThemeData(
             useMaterial3: true,
             colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176BDA)),

@@ -133,7 +133,7 @@ class _LogDebugPageState extends State<LogDebugPage> {
 
   Future<void> copy() async {
     await Clipboard.setData(ClipboardData(text: redactDiagnostic([
-      'Ls BLE Guided $appVersion — Log & Debug',
+      'Lansitec config-debug app $appVersion — Log & Debug',
       'Device: ${widget.device.platformName} (${widget.device.remoteId.str})',
       'Characteristic: ${c.uuid.str}',
       'Messages captured: ${entries.length}',

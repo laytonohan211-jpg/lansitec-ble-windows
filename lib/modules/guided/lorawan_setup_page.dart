@@ -87,11 +87,11 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
         editors['uuid'] = TextEditingController();
       }
     }
-    setState(() { model = next; sendStatus = ''; });
+    setState(() { model = next; sendStatus = ''; registrationStatus = ''; registrationTrace.clear(); });
   }
 
   Future<void> read() async {
-    if (!mounted || busy || !linked) return;
+    if (!mounted || busy || !linked || model == LoRaModel.livestock) return;
     final epoch = generation;
     setState(() { busy = true; values.clear(); status = 'Reading available settings…'; });
     battery=null;
@@ -161,7 +161,8 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
           ? 'Bluetooth write acknowledged. Settings not yet verified.'
           : 'Sent. Device confirmation not received.');
     } catch (e) {
-      showSendStatus('Could not confirm delivery: $e');
+      registrationTrace.add('Send failed: $e');
+      showSendStatus('Delivery not confirmed. Check the connection before trying again.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -184,7 +185,7 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
         final c = characteristics[id];
         if (c == null || !active()) continue;
         if (c.properties.read) {
-          baseline[id] = await c.read(timeout: 3);
+          baseline[id] = id == 'ff86' ? List<int>.from(c.lastValue) : await c.read(timeout: 3);
           readers[id] = () => c.read(timeout: 3);
         }
         if (c.properties.notify || c.properties.indicate) {
@@ -220,6 +221,46 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
     }
   }
 
+  Widget fieldTile(String id) {
+    var text = (values[id] ?? 'Not read yet').split('\nRaw: ').first;
+    if (text.startsWith('Raw: ')) text = 'Binary value';
+    var title = loRaFields[id]!;
+    if (id == 'ff82') {
+      final match = RegExp(r'^Band:(\d+)').firstMatch(text);
+      if (match != null) text = 'Band ${match[1]} — ${match[1] == '0' ? 'Custom frequency' : 'Preset frequency plan'}';
+    }
+    if (id == 'ff83') {
+      title = 'Custom frequency (Hz)';
+      if (text.startsWith("Freq cann't modify")) text = 'Managed automatically by the selected band.\nSelect Band 0 only to configure a custom frequency.';
+    }
+    if (id == 'ff87' && text.startsWith('NetOnline,')) text = 'Online · ${text.split(',').skip(1).join(' · ')}';
+    if (id == 'ff87' && text == 'NetOffline,NotRecv,NULL') text = 'Offline';
+    if (id == 'ff88' && text.startsWith('Running:')) text = 'Running';
+    if (int.tryParse(text) != null && id == 'ff8c') text = '$text ms';
+    if (int.tryParse(text) != null && id == 'ff8d') text = '$text dBm';
+    return ListTile(title: Text(title), subtitle: SelectableText(text));
+  }
+
+  Widget parameterEditor(LoRaParameter p) {
+    if (p.max <= 2 && p.min == 0) {
+      final label = p.label.split(':').first;
+      final labels = p.key == 'mode' ? ['Periodic', 'Autonomous', 'On demand'] : ['Disabled', 'Enabled'];
+      return DropdownButtonFormField<String>(
+        key: ValueKey('${model?.name}-${p.key}'),
+        value: editors[p.key]!.text.isEmpty ? null : editors[p.key]!.text,
+        isExpanded: true, decoration: InputDecoration(labelText: label),
+        items: [for (var i = 0; i <= p.max; i++) DropdownMenuItem(value: '$i', child: Text(labels[i]))],
+        onChanged: busy || !linked ? null : (v) { editors[p.key]!.text = v ?? ''; },
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(p.label), const SizedBox(height: 6),
+      TextField(controller: editors[p.key], enabled: !busy && linked,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(helperText: '${p.min}–${p.max}; step ${p.step}', border: const OutlineInputBorder())),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     if(model==LoRaModel.livestock) return LivestockSetupPage(device:widget.device,services:widget.services);
@@ -227,12 +268,12 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
     final canWrite = linked && !busy && config != null &&
         (config.properties.write || config.properties.writeWithoutResponse);
     return DisconnectGuard(expectedDisconnect: expectedDisconnect, connected: linked, busy: busy, child: Scaffold(
-      appBar: AppBar(title: const Text('LoRaWAN setup'), actions: [
+      appBar: AppBar(title: const Text('Device setup'), actions: [
         logDebugButton(context, widget.device, characteristics['ff86'], busy: busy, onBattery: (value) { if (mounted && linked) setState(() => battery = value); }),
         IconButton(tooltip: 'Read current fields', onPressed: busy || !linked ? null : read, icon: const Icon(Icons.refresh)),
         IconButton(tooltip: 'Copy diagnostics', onPressed: () async {
           await Clipboard.setData(ClipboardData(text: redactDiagnostic([
-            'Ls BLE Guided $appVersion — LoRaWAN', widget.device.platformName,
+            'Lansitec config-debug app $appVersion — LoRaWAN', widget.device.platformName,
             'Selected model: ${model?.name ?? 'none'}', status,
             registrationStatus, ...registrationTrace,
             for (final e in characteristics.entries)
@@ -243,29 +284,25 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
         }, icon: const Icon(Icons.copy)),
       ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(widget.device.platformName, style: Theme.of(context).textTheme.titleLarge),
+        Card(child: ListTile(leading: const Icon(Icons.sensors), title: Text(model == null ? 'LoRaWAN device' : loRaModelLabel(model!)), subtitle: Text('${widget.device.platformName}\n${linked ? 'Bluetooth connected' : 'Disconnected'}'))),
         const SizedBox(height: 12),
         if (busy) const LinearProgressIndicator(),
         const ExpansionTile(title: Text('Reporting and connection help'), children: [Padding(padding: EdgeInsets.all(12), child: Text('A Bluetooth connection confirms only the local link. Check LoRaWAN join and uplink reception separately in your network server. For devices with GNSS, heartbeat does not guarantee a new position: check positioning enable, reporting interval and search duration, then verify a timestamped fix outdoors. Use downlinks for this model and transport; do not copy cellular MQTT commands. If reports are missing, copy diagnostics and Log & Debug messages and email alessandro.paperi@lansitec.com with model, firmware and time of the issue.'))]),
         SelectableText(status),
         ListTile(leading:const Icon(Icons.battery_std), title:const Text('Battery'), subtitle:Text(battery??'Not available')),
         const SizedBox(height: 16),
-        const Text('Read from device', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        for (final e in characteristics.entries)
-          Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            ListTile(title: Text(loRaFields[e.key]!), subtitle: SelectableText(
-              (values[e.key] ?? 'Not read yet').split('\nRaw: ').first.startsWith('Raw: ')
-                ? 'Binary value'
-                : (values[e.key] ?? 'Not read yet').split('\nRaw: ').first,
-            )),
-            if ((values[e.key] ?? '').contains('Raw: '))
-              ExpansionTile(title: const Text('Raw data'), children: [
-                Padding(padding: const EdgeInsets.all(16),
-                  child: SelectableText(values[e.key]!.split('Raw: ').last)),
-              ]),
-          ])),
+        Text('LoRaWAN network', style: Theme.of(context).textTheme.titleLarge),
+        Card(child: Column(children: [
+          for (final id in ['ff81', 'ff82', 'ff83', 'ff87', 'ff88'])
+            if (characteristics.containsKey(id)) fieldTile(id),
+        ])),
+        if (['ff89','ff8a','ff8b','ff8c','ff8d'].any(characteristics.containsKey))
+        Card(child: ExpansionTile(title: const Text('Bluetooth advertising'), children: [
+          for (final id in ['ff89','ff8a','ff8b','ff8c','ff8d'])
+            if (characteristics.containsKey(id)) fieldTile(id),
+        ])),
         const SizedBox(height: 16),
-        const Text('Guided configuration', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const Text('Tracking and reporting', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         const Text('Select your device.'),
         const SizedBox(height: 12),
         DropdownButtonFormField<LoRaModel>(
@@ -283,11 +320,7 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
           const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text(
             'Enter every configuration field before sending. Blank fields are not taken from the device. Review all values before applying.')),
           for (final p in loRaParameters(model!))
-            Padding(padding: const EdgeInsets.only(bottom: 14), child: TextField(
-              controller: editors[p.key], enabled: !busy,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: p.label, helperText: '${p.min}–${p.max}; step ${p.step}'),
-            )),
+            Padding(padding: const EdgeInsets.only(bottom: 14), child: parameterEditor(p)),
           if (model == LoRaModel.container) TextField(
             controller: editors['uuid'], enabled: !busy,
             decoration: const InputDecoration(labelText: 'Positioning beacon UUID'),
@@ -300,8 +333,12 @@ class _LoRaSetupPageState extends State<LoRaSetupPage> {
           FilledButton(onPressed: canWrite ? () => send() : null, child: const Text('Review and send settings')),
           OutlinedButton(onPressed: canWrite ? () => send(reboot: true) : null, child: const Text('Reboot device')),
         ],
+        Card(child: ExpansionTile(title: const Text('Diagnostics · raw Bluetooth data'), children: [
+          for (final e in characteristics.entries)
+            ListTile(title: Text('${e.key} · ${loRaFields[e.key]}'), subtitle: SelectableText(values[e.key] ?? 'Not read')),
+          if (registrationTrace.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: SelectableText(registrationTrace.join('\n'))),
+        ])),
       ]),
     ));
   }
 }
-

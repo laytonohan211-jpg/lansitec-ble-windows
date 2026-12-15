@@ -1,3 +1,5 @@
+import '../../utils/lansitec_scan.dart';
+import '../../utils/initial_connection.dart';
 import 'generic_ble_page.dart';
 import 'package:flutter/services.dart';
 import '../guided/log_debug_page.dart' show supportInstructions, redactDiagnostic;
@@ -31,11 +33,16 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
   final TextEditingController searchController = TextEditingController();
 
   List<ScanResult> scanResults = [];
+  bool lansitecOnly = true;
+  Timer? ageTimer;
 
   @override
   void initState() {
     super.initState();
 
+    ageTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted && !_openingDevice && scanResults.isNotEmpty) setState(() {});
+    });
     _scanResultsSubscription = stableScanStream<ScanResult>(
       FlutterBluePlus.scanResults.where((_) => BleScanCoordinator.instance
           .isOwnerActive(BleScanCoordinator.devicesOwner)),
@@ -48,6 +55,7 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
 
   @override
   void dispose() {
+    ageTimer?.cancel();
     _scrollController.dispose();
     searchController.dispose();
     _scanResultsSubscription.cancel();
@@ -68,6 +76,8 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
           final filteredResults =
               scanResults.where((r) {
                 final name = _scanName(r);
+                if (lansitecOnly && !isLansitecAdvertisement(name, r.advertisementData.manufacturerData) &&
+                    !isLansitecAdvertisement(r.device.platformName, const {})) return false;
                 
                 if (!matchesDeviceNumber(searchText, [name, r.device.remoteId.str])) {
                   return false;
@@ -91,7 +101,8 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
                       ),
                     ),
 
-                    const SizedBox(height: 12),
+                    FilterChip(label: const Text('Lansitec only'), selected: lansitecOnly, onSelected: (v) => setState(() => lansitecOnly = v)),
+                    const SizedBox(height: 8),
 
                     // 输入框部分
                     TextField(
@@ -149,7 +160,7 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
                             ),
                             leading: rssiIcon(result.rssi),
                             subtitle: Text(
-                              result.device.remoteId.str,
+                              '${result.device.remoteId.str} · ${lastSeenLabel(result.timeStamp, DateTime.now())}',
                               style: const TextStyle(fontSize: 12),
                             ),
                             trailing: Row(
@@ -179,12 +190,6 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
                                       color: Colors.blue,
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 22),
-                                const Icon(
-                                  Icons.arrow_forward_ios,
-                                  size: 14,
-                                  color: Colors.grey,
                                 ),
                               ],
                             ),
@@ -220,6 +225,7 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
     bool canceledByUser = false;
     bool opened = false;
     final cancellation = Completer<void>();
+    final phase = ValueNotifier<String>('Connecting…');
     BuildContext? dialogContext;
     Future<T> guarded<T>(Future<T> operation) => Future.any<T>([
       operation,
@@ -244,14 +250,11 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       useRootNavigator: true,
       builder: (ctx) {
         dialogContext = ctx;
-        return AlertDialog(
+        return PopScope(canPop: false, child: AlertDialog(scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Connecting…',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
+              ValueListenableBuilder<String>(valueListenable: phase, builder: (_, value, __) => Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
               const SizedBox(height: 8),
               Text(device.platformName, style: const TextStyle(fontSize: 14)),
               const SizedBox(height: 12),
@@ -275,9 +278,9 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
                 width: double.infinity,
                 child: TextButton(
                   onPressed: () {
+                    if (canceledByUser) return;
                     canceledByUser = true;
                     if (!cancellation.isCompleted) cancellation.complete();
-                    unawaited(device.disconnect(queue: false).timeout(const Duration(seconds: 3)).catchError((_) {}));
                     closeDialog();
                   },
                   child: const Text('Cancel', style: TextStyle(fontSize: 14)),
@@ -285,7 +288,7 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
               ),
             ],
           ),
-        );
+        ));
       },
     );
 
@@ -312,31 +315,45 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       } catch (_) {}
       throwIfCanceled();
 
-      // 连接设备
-      await guarded(device.connectAndUpdateStream());
-      // 等待connected
-      await guarded(device.connectionState.firstWhere(
-        (s) => s == BluetoothConnectionState.connected,
-      ));
+      await initialConnection(
+        canceled: () => canceledByUser || !mounted,
+        attempt: (n) => phase.value = n == 1 ? 'Connecting…' : 'Connecting · attempt 2 of 2…',
+        connect: () async {
+          await guarded(device.connectAndUpdateStream());
+          throwIfCanceled();
+          await guarded(device.connectionState.firstWhere((s) => s == BluetoothConnectionState.connected));
+        },
+        cleanup: () async {
+          await guarded(device.disconnect(queue: false).timeout(const Duration(seconds: 3)));
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          throwIfCanceled();
+        },
+      );
       throwIfCanceled();
+      phase.value = 'Checking pairing…';
       // Pairing is an Android-specific wait; Windows connects directly.
       if (Platform.isAndroid) {
       try {
-        await guarded(device.bondState
-            .firstWhere((s) => s == BluetoothBondState.bonded)
-            .timeout(const Duration(seconds: 20)));
+        await guarded(Future<void>.delayed(const Duration(milliseconds: 500)));
+        throwIfCanceled();
+        final bond = await guarded(device.bondState.first);
+        if (bond == BluetoothBondState.bonding) {
+          await guarded(device.bondState
+              .firstWhere((s) => s != BluetoothBondState.bonding)
+              .timeout(const Duration(seconds: 20)));
+        }
       } catch (_) {}
       throwIfCanceled();
 
       }
-      // small delay
-      await Future.delayed(const Duration(milliseconds: 500));
       throwIfCanceled();
       // discover
+      phase.value = 'Reading device services…';
       final services = await guarded(device.discoverServices());
       throwIfCanceled();
 
       if (!mounted) return;
+      phase.value = 'Ready';
       closeDialog();
       opened = true;
       if (explore) {
@@ -364,8 +381,9 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
     } finally {
       closeDialog();
       if (!opened || canceledByUser || !device.isConnected) {
-        unawaited(device.disconnect(queue: false).timeout(const Duration(seconds: 3)).catchError((_) {}));
+        try { await device.disconnect(queue: false).timeout(const Duration(seconds: 3)); } catch (_) {}
       }
+      phase.dispose();
       _openingDevice = false;
       if (scanHeld) {
         BleScanCoordinator.instance.releaseConnectionHold();

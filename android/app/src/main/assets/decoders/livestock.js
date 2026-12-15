@@ -104,12 +104,13 @@ function decodeRegister(bytes, data, errors) {
 function decodeHeartbeat(bytes, data, warnings, errors) {
     var temperatureRaw;
 
-    if (!expectLength(bytes, 9, "Heartbeat message", errors)) {
+    if (bytes.length !== 7 && bytes.length !== 9) {
+        errors.push("Heartbeat message length must be 7 or 9 bytes; got " + bytes.length);
         return;
     }
     data.message_type = "heartbeat";
     data.battery_percent = bytes[1];
-    data.charging_duration_min = readUInt16BE(bytes, 7);
+    if (bytes.length === 9) data.charging_duration_min = readUInt16BE(bytes, 7);
     data.alarm_status = bytes[2];
     data.low_battery_occurred = (bytes[2] & 0x80) !== 0;
     data.geofence_breach_occurred = (bytes[2] & 0x40) !== 0;

@@ -1,3 +1,4 @@
+import 'privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue/modules/guided/preferences.dart';
 
@@ -14,6 +15,7 @@ class RemotePage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const PrivacyLink(),
             const Text('Local data', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const Text('Bluetooth device information and settings are processed on this device. '
                 'Saved profiles, nicknames and batch history stay here until you remove them. '
@@ -39,7 +41,7 @@ class RemotePage extends StatelessWidget {
               }
             }, child: const Text('Delete saved profiles and nicknames')),
             TextButton(onPressed: () => showLicensePage(context: context,
-              applicationName: 'Ls BLE Guided'), child: const Text('Third-party licenses')),
+              applicationName: 'Lansitec config-debug app'), child: const Text('Third-party licenses')),
             const SizedBox(height: 16),
             Text('Optional diagnostic reports',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),

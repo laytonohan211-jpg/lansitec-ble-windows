@@ -1,0 +1,112 @@
+Lansitec config-debug app Privacy Policy
+
+Effective date: 15 December 2026
+
+1 Who we are
+
+Lansitec config-debug app is provided by Lansitec. The company responsible for personal information under this policy is:
+
+Registered legal name: Lansitec Technology Co., Ltd.
+
+Registered address: Room 501, No. 21 Huashen Avenue, Nanjing, Jiangsu 210012, China
+
+Privacy contact: alessandro.paperi@lansitec.com
+
+This policy explains how information is handled when you use Lansitec config-debug app to discover, configure and diagnose compatible Bluetooth devices, and when you choose to contact us for support. It applies to the versions of the app identified below and to the support information you send us in connection with those versions.
+
+Covered platforms and versions: Android, version 1.7.0
+
+2 Information processed on your device
+
+The app reads information broadcast by nearby Bluetooth devices and information supplied by a device you connect to. Depending on the model and the functions you use, this may include:
+
+- Device names, Bluetooth addresses or operating-system device identifiers, signal strength and advertised service information.
+- Device model, firmware version, battery level, operating status and available configuration settings.
+- Network and SIM identifiers, including IMEI, IMSI and ICCID, where exposed by the connected product.
+- Network settings and credentials that you read or enter to configure a device, including server addresses and authentication fields.
+- Device messages, command responses, errors, timestamps and diagnostic logs. Some products or payloads may include location information or identifiers associated with people, animals or assets.
+- Profiles, device nicknames and configuration history that you save or create while using the app.
+
+These data are used to display nearby devices, connect to the device you select, read its settings, prepare and send configuration commands, display the device's responses and help you investigate problems. A successful Bluetooth operation does not establish that a device has connected to a separate cellular or LoRaWAN network.
+
+Information about nearby or connected products is not necessarily information about the phone or computer running the app. Device identifiers and location information may nevertheless be personal information when linked to an individual.
+
+The app's Bluetooth configuration functions operate locally without a Lansitec account or a Lansitec remote configuration service. The app does not automatically upload device information, configuration values or diagnostic reports to Lansitec.
+
+3 Permissions and your choices
+
+Bluetooth access is used to discover and communicate with compatible devices. On Android, location permission or location services may be required by the operating system or scanning implementation to discover Bluetooth devices and beacons. Permission requirements depend on the platform and operating-system version.
+
+Location-related scanning permission is separate from location values received from a tracker. The app does not use the phone's position to provide a phone-location tracking service.
+
+You can decline or revoke permissions through your operating system's settings. Functions that require a refused permission will not work until that permission is granted. You can stop scanning, disconnect a device and choose not to export or send information.
+
+4 Optional support and diagnostic reports
+
+You may choose to copy a diagnostic report or device log and send it to alessandro.paperi@lansitec.com using your own email application. Sending a report is optional and is not required for local Bluetooth configuration. The app does not send the email for you.
+
+If you contact us, we receive the information included in your message, such as your name, email address, company details, description of the problem and any reports or attachments you provide. Email systems also process delivery and routing information.
+
+We use this information to respond to your request, diagnose product issues, provide support and maintain the related customer correspondence. Diagnostic reports are not used for advertising or to track users across apps or websites.
+
+Before sending a report, review its contents and remove information that is unnecessary for the support request. Export filters omit certain known credential fields and labelled sensitive values, but cannot identify every password, identifier or location embedded in arbitrary device messages. Do not send passwords, private keys or information about other people unless it is necessary and you are entitled to share it.
+
+5 Exports and information you share
+
+When you copy information to the clipboard or export a file, the copy leaves the app's immediate control. Your operating system, clipboard features, file storage, email application or services you choose may handle that copy according to their own settings and policies.
+
+Deleting a profile or clearing a log in the app does not delete previously exported files, clipboard copies or emails. You can remove those copies using the relevant application or storage service.
+
+The app can configure a device to communicate with a server or network you select. Subsequent communications between that product and its configured services are separate from the app's local Bluetooth operation and are governed by the arrangements for those products and services.
+
+6 Access and service providers
+
+Within Lansitec, support correspondence is accessible to the person responsible for the app and commercial relationships and, where necessary, that person's supervisors.
+
+Lansitec uses Tencent Exmail Basic with IMAP for its correspondence and related information handling. Support emails and diagnostic attachments are retained in Tencent Exmail; Lansitec does not separately archive them on local devices or its company server. The service providers involved may process information to operate, maintain and secure those services.
+
+We may disclose information where required by applicable law or a valid legal process. We do not sell personal information received through the app or optional diagnostic support, or share that information for cross-context behavioural advertising.
+
+7 Processing locations and international transfers
+
+Lansitec is based in China. When you email support, your message may be processed outside your country by Lansitec and its email provider.
+
+You can contact alessandro.paperi@lansitec.com to request information about the safeguards applicable to your information and how to obtain a copy, subject to lawful limitations.
+
+8 Retention and deletion
+
+Saved profiles, device nicknames and configuration history remain on your device until you remove them using the relevant app controls or remove the app's stored data through your operating system. Available controls and storage behaviour vary by platform. Device log views retain a limited number of messages during use.
+
+The Support page provides a control to delete saved profiles and nicknames. Batch configuration history can be cleared from its history screens. These actions do not change the settings stored in your physical devices.
+
+Lansitec retains commercial and support emails, including diagnostic attachments you choose to send, in Tencent Exmail for at least five years, unless you request earlier deletion. Deletion requests are handled subject to applicable legal obligations and any lawful grounds requiring continued retention. Emails are not automatically deleted at the end of five years.
+
+To request deletion of information sent to Lansitec, email alessandro.paperi@lansitec.com. We assess the request under applicable law and explain any information that must be retained and the reason for doing so. Uninstalling the app does not itself delete information previously emailed to us.
+
+9 Legal grounds for processing
+
+Where data protection law requires a legal basis, we process personal information as necessary to provide services you request or perform a contract with you, where that basis applies; for our legitimate interests in responding to business enquiries, supporting our products and keeping relevant customer records, subject to your rights and interests; or to comply with applicable legal obligations. Where consent is required, we obtain it for the relevant processing.
+
+You may withdraw consent by contacting our privacy contact and may revoke device permissions through your operating-system settings. Withdrawal does not affect the lawfulness of processing based on consent before withdrawal. Refusing optional diagnostic sharing does not prevent local Bluetooth configuration.
+
+10 Your privacy rights
+
+Depending on your location and the applicable law, you may have rights to access, correct or delete personal information, obtain a copy in a portable format, restrict or object to processing, withdraw consent, and appeal a decision concerning a privacy request. You may also have the right to complain to the competent data protection authority, including in your country of residence, work or the alleged infringement where applicable.
+
+To exercise a right or submit an appeal, contact alessandro.paperi@lansitec.com. We may request information reasonably necessary to confirm your identity and authority to act. An authorised representative may submit a request where permitted by law. We respond within the time limits required by applicable law and do not unlawfully discriminate against you for exercising a privacy right.
+
+11 Security
+
+Access to support information within Lansitec is restricted as described above. The app provides local controls for reviewing and deleting information, and support exports omit certain known credential fields. We use organisational and technical measures appropriate to the information and services involved. No storage or communication method can guarantee absolute security.
+
+Protect the phone or computer on which you use the app, review exported information before sharing it, and configure Bluetooth products and their network services only when you are authorised to do so.
+
+12 Children
+
+Lansitec config-debug app is intended for people configuring and maintaining compatible products. It is not directed to children. If you believe a child has provided personal information to Lansitec through app support, contact alessandro.paperi@lansitec.com so that we can assess and address the request under applicable law.
+
+13 Changes and contact
+
+We update this policy when our practices or applicable requirements change. The effective date identifies the current policy. We provide additional notice or obtain consent when required by applicable law.
+
+For questions about this policy or your information, contact alessandro.paperi@lansitec.com.

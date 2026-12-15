@@ -11,8 +11,8 @@ class SnapshotResult {
 Future<SnapshotResult> readSnapshotOnce(
   Map<String, Future<List<int>> Function()> readers, {
   required bool Function() active,
-  Duration perRead = const Duration(seconds: 2),
-  Duration budget = const Duration(seconds: 10),
+  Duration perRead = const Duration(seconds: 6),
+  Duration budget = const Duration(seconds: 18),
 }) async {
   final values = <String, List<int>>{};
   final clock = Stopwatch()..start();
@@ -22,10 +22,10 @@ Future<SnapshotResult> readSnapshotOnce(
       incomplete = true;
       break;
     }
-    final remaining = budget - clock.elapsed;
+    if (budget - clock.elapsed < perRead) { incomplete = true; break; }
     try {
       final bytes = await entry.value().timeout(
-        remaining < perRead ? remaining : perRead,
+        perRead,
       );
       if (!active()) {
         incomplete = true;
@@ -70,7 +70,7 @@ Future<TrackingSnapshot> queryTrackingOnce({
   required bool Function() active,
   List<int> baseline = const [],
   void Function(String)? trace,
-  Duration wait = const Duration(seconds: 2),
+  Duration wait = const Duration(seconds: 6),
 }) async {
   final values = <int, String>{}, fresh = <int>{};
   if (maxBytes < 8) return TrackingSnapshot(values, fresh);
@@ -146,7 +146,7 @@ Future<TrackingSnapshot> queryTrackingOnce({
       }
       if (canNotify && !done.isCompleted && active()) {
         try {
-          await done.future.timeout(wait);
+          await done.future.timeout(wait < const Duration(seconds: 2) ? wait : const Duration(seconds: 2));
         } on TimeoutException {}
       }
       armed = false;

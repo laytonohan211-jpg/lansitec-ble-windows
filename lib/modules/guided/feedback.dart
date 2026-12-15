@@ -123,6 +123,7 @@ Future<ApplyResult> exchangeConfiguration({
   final expected = commandValues(command, model),
       done = Completer<ApplyResult>();
   var armed = false, closed = false, reading = false;
+  String? previousPayload;
   var baseline = '', fragments = '';
   var observed = <int, String>{};
   void finish(ApplyResult r) {
@@ -135,7 +136,7 @@ Future<ApplyResult> exchangeConfiguration({
     final state = parameterResponse(data, model);
     if (state.isNotEmpty) {
       observed = state;
-      if (expected.entries.every((e) => state[e.key] == e.value)) {
+      if ((!fromRead || (previousPayload != null && wireHex(data) != previousPayload)) && expected.entries.every((e) => state[e.key] == e.value)) {
         finish(ApplyResult(ApplyOutcome.verified, state));
         return;
       }
@@ -150,7 +151,7 @@ Future<ApplyResult> exchangeConfiguration({
     final verdict =
         explicitVerdict(text) ?? (fromRead ? null : explicitVerdict(fragments));
     if (verdict == null) return;
-    if (fromRead && text == baseline && verdict) {
+    if (fromRead && (previousPayload == null || text == baseline) && verdict) {
       // Firmware can retain a generic success string. Surface it immediately,
       // without claiming this is a fresh acknowledgement or a parameter readback.
       finish(ApplyResult(ApplyOutcome.reported, state));
@@ -180,8 +181,9 @@ Future<ApplyResult> exchangeConfiguration({
     if (read == null || closed || done.isCompleted) return;
     reading = true;
     try {
-      final bytes = await read().timeout(const Duration(seconds: 2));
+      final bytes = await read().timeout(const Duration(seconds: 6));
       if (before) {
+        previousPayload = wireHex(bytes);
         trace?.call('BEFORE READ ${wireHex(bytes)}');
         baseline =
             utf8
