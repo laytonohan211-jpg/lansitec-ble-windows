@@ -218,9 +218,13 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
   }
 
   bool _openingDevice = false;
+  int _connectionSession = 0;
+  Future<void> _cleanup = Future<void>.value();
   void onConnectPressed(BluetoothDevice device, {bool explore = false, String advertising = '', ScanResult? scanResult}) async {
     if (_openingDevice) return;
     _openingDevice = true;
+    final session = ++_connectionSession;
+    bool transportStarted = false;
     bool scanHeld = false;
     bool canceledByUser = false;
     bool opened = false;
@@ -295,6 +299,9 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
     try {
       scanHeld = true;
       await guarded(BleScanCoordinator.instance.holdForConnection());
+      await guarded(_cleanup);
+      throwIfCanceled();
+      transportStarted = true;
       // 先断开可能残留连接
       try {
         await guarded(device.disconnect(queue: false).timeout(const Duration(seconds: 3)));
@@ -380,15 +387,16 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 15), content: Text('Connection failed. $supportInstructions'), action: SnackBarAction(label: 'Copy diagnostics', onPressed: () => Clipboard.setData(ClipboardData(text: redactDiagnostic('Connection failed at ${DateTime.now().toIso8601String()}\nDevice: ${device.platformName} (${device.remoteId.str})\n$e'))))));
     } finally {
       closeDialog();
-      if (!opened || canceledByUser || !device.isConnected) {
-        try { await device.disconnect(queue: false).timeout(const Duration(seconds: 3)); } catch (_) {}
+      if (transportStarted && (!opened || canceledByUser || !device.isConnected)) {
+        _cleanup = device.disconnect(queue: false, timeout: 3)
+            .timeout(const Duration(seconds: 4)).catchError((_) {});
       }
       phase.dispose();
       _openingDevice = false;
       if (scanHeld) {
         BleScanCoordinator.instance.releaseConnectionHold();
         await Future<void>.delayed(const Duration(milliseconds: 300));
-        if (mounted && !device.isConnected) {
+        if (mounted && session == _connectionSession && !device.isConnected) {
           try { await BleScanCoordinator.instance.start(BleScanCoordinator.devicesOwner); } catch (_) {}
         }
       }

@@ -11,7 +11,7 @@ import 'package:flutter_blue/modules/guided/lora_registration.dart';
 
 void main() {
   test('diagnostic version matches package version', () {
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: $appVersion+32'));
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: $appVersion+33'));
   });
   test('B003 V24 advertising uses final percent byte, never calibrated RSSI', () {
     final bytes=[0x02,0x16,0xF2,0xA5,0x2D,0x43,0xE0,0xAB,0x48,0x9C,0xB6,0x4C,0x4A,0x83,0x00,0x14,0x67,0x20,0x00,0x10,0xD4,0x5B,0xBB,0x63];
