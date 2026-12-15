@@ -230,15 +230,15 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
     bool opened = false;
     final cancellation = Completer<void>();
     final phase = ValueNotifier<String>('Connecting…');
-    BuildContext? dialogContext;
+    final resumeScan = BleScanCoordinator.instance.isOwnerActive(BleScanCoordinator.devicesOwner);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    late final DialogRoute<void> dialog;
     Future<T> guarded<T>(Future<T> operation) => Future.any<T>([
       operation,
       cancellation.future.then<T>((_) => throw _UserCanceledConnection()),
     ]).timeout(const Duration(seconds: 35));
     void closeDialog() {
-      final ctx = dialogContext;
-      dialogContext = null;
-      if (ctx != null && ctx.mounted) Navigator.of(ctx).pop();
+      if (navigator.mounted && dialog.isActive) navigator.removeRoute(dialog);
     }
 
     void throwIfCanceled() {
@@ -248,12 +248,10 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
     }
 
     // 显示连接中弹框
-    showDialog(
+    dialog = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      useRootNavigator: true,
       builder: (ctx) {
-        dialogContext = ctx;
         return PopScope(canPop: false, child: AlertDialog(scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -296,10 +294,13 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
       },
     );
 
+    unawaited(navigator.push<void>(dialog));
+    unawaited(dialog.completed.then<void>((_) => phase.dispose()));
     try {
+      await guarded(_cleanup);
+      throwIfCanceled();
       scanHeld = true;
       await guarded(BleScanCoordinator.instance.holdForConnection());
-      await guarded(_cleanup);
       throwIfCanceled();
       transportStarted = true;
       // 先断开可能残留连接
@@ -391,12 +392,11 @@ class _PeripheralsPageState extends State<PeripheralsPage> {
         _cleanup = device.disconnect(queue: false, timeout: 3)
             .timeout(const Duration(seconds: 4)).catchError((_) {});
       }
-      phase.dispose();
       _openingDevice = false;
       if (scanHeld) {
         BleScanCoordinator.instance.releaseConnectionHold();
         await Future<void>.delayed(const Duration(milliseconds: 300));
-        if (mounted && session == _connectionSession && !device.isConnected) {
+        if (resumeScan && mounted && session == _connectionSession && !device.isConnected) {
           try { await BleScanCoordinator.instance.start(BleScanCoordinator.devicesOwner); } catch (_) {}
         }
       }
